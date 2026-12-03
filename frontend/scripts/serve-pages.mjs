@@ -26,6 +26,8 @@ const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.zip': 'application/zip',
+  // 自托管 Pyodide 的 pyodide.asm.wasm 需要正确 MIME，否则 instantiateStreaming 会退化为 arrayBuffer 路径
+  '.wasm': 'application/wasm',
   '.whl': 'application/octet-stream',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',

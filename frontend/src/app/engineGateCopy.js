@@ -27,4 +27,4 @@ export const loadingText = (s) => {
  * @returns {string}
  */
 export const errorText = (s) =>
-  `运行环境加载失败（${s.stage || 'runtime'}）：${s.error || '未知错误'}。需可访问 cdn.jsdelivr.net；或本地运行：git clone https://github.com/vickingwu/grider.git 后双击 start.bat / start.command。`;
+  `运行环境加载失败（${s.stage || 'runtime'}）：${s.error || '未知错误'}。请检查网络后点击「重试」；或本地运行：git clone https://github.com/vickingwu/grider.git 后双击 start.bat（macOS：chmod +x start.command 后双击）。`;

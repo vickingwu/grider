@@ -10,8 +10,14 @@
 /** Pyodide 运行时版本（与 package.json 的 pyodide devDependency 一致） */
 export const PYODIDE_VERSION = '0.29.5';
 
-/** Pyodide 运行时 CDN 根地址（浏览器 worker 使用；Node 侧使用 npm 包自带的 indexURL） */
-export const PYODIDE_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
+/**
+ * Pyodide 运行时 CDN 根地址。
+ *
+ * 仅两处使用：(1) scripts/fetch-pyodide.mjs 在**构建期**（CI / 开发机）下载运行时与官方包；
+ * (2) 运行期作为同源副本缺失时的最后兜底（engineAssetUrls().indexUrls 的末位）。
+ * 正常路径下浏览器不会访问本地址——国内对 jsdelivr 的限速/阻断曾导致线上 runtime 阶段直接失败。
+ */
+export const PYODIDE_CDN_INDEX_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 
 /**
  * 通过 pyodide.loadPackage 预装的 Pyodide 官方包（来源：0.29.5 lock）。
@@ -39,11 +45,31 @@ export const WHEEL_FILES = [
 /** dist/ 之下引擎资源的相对目录 */
 export const ENGINE_DIR = 'engine';
 
+/** dist/engine/ 之下自托管 Pyodide 运行时的相对目录（同源，不依赖任何 CDN） */
+export const PYODIDE_DIR = 'pyodide';
+
+/**
+ * 自托管运行时必须具备的核心文件（scripts/fetch-pyodide.mjs 复制、postbuild-pages.mjs 断言）。
+ * pyodide.js 由 worker 的 importScripts 加载，其余由 pyodide.js 按 indexURL 相对解析。
+ */
+export const PYODIDE_RUNTIME_FILES = [
+  'pyodide.js',
+  'pyodide.asm.js',
+  'pyodide.asm.wasm',
+  'python_stdlib.zip',
+  'pyodide-lock.json',
+];
+
 /**
  * 根据站点基路径（import.meta.env.BASE_URL，如 '/' 或 '/grider/'）生成引擎资源 URL。
+ *
+ * indexUrls 是按优先级排列的 Pyodide 根地址候选：首位为同源自托管副本，末位为 CDN 兜底
+ * （同源副本缺失或损坏时才会被用到）。注意 indexURL 不能带查询参数——pyodide.js
+ * 以字符串拼接方式解析同级文件名，`?v=x` 会污染 pyodide.asm.js 等 URL。
+ *
  * @param {string} baseUrl - 以 '/' 结尾的基路径
  * @param {string} buildSha - 构建 SHA，用作缓存失效参数（worker/zip/wheel 每次部署都更新）
- * @returns {{workerUrl: string, zipUrl: string, manifestUrl: string, wheelUrls: string[]}}
+ * @returns {{workerUrl: string, zipUrl: string, manifestUrl: string, wheelUrls: string[], indexUrls: string[]}}
  */
 export const engineAssetUrls = (baseUrl, buildSha) => {
   const root = `${String(baseUrl || '/').replace(/\/$/, '')}/${ENGINE_DIR}/`;
@@ -53,6 +79,7 @@ export const engineAssetUrls = (baseUrl, buildSha) => {
     zipUrl: `${root}backend.zip?v=${version}`,
     manifestUrl: `${root}manifest.json?v=${version}`,
     wheelUrls: WHEEL_FILES.map((name) => `${root}wheels/${name}?v=${version}`),
+    indexUrls: [`${root}${PYODIDE_DIR}/`, PYODIDE_CDN_INDEX_URL],
   };
 };
 

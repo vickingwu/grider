@@ -10,7 +10,6 @@ import {
   INIT_CAP_MS,
   INIT_STALL_MS,
   INIT_TIMEOUT_MESSAGE,
-  PYODIDE_INDEX_URL,
   PYODIDE_PACKAGES,
   REQUEST_TIMEOUT_MESSAGE,
   REQUEST_TIMEOUT_MS,
@@ -258,7 +257,7 @@ export function ensureEngine() {
     capTimer = setTimeout(() => failInit(state.stage || 'runtime', INIT_TIMEOUT_MESSAGE), INIT_CAP_MS);
     worker.postMessage({
       type: 'init',
-      indexURL: PYODIDE_INDEX_URL,
+      indexURLs: ASSETS.indexUrls,
       packages: PYODIDE_PACKAGES,
       wheelUrls: ASSETS.wheelUrls,
       zipUrl: ASSETS.zipUrl,

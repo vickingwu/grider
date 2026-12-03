@@ -2,10 +2,11 @@
  * grider 在线引擎 classic worker（非 ES module：需要 importScripts 加载 pyodide.js 与无 CORS 的 JSONP 数据源脚本）。
  *
  * 由 scripts/postbuild-pages.mjs 原样复制到 dist/engine/，仅 Pages 构建包含；http 构建的 dist 不含本文件。
- * 全部配置由主线程的 init 消息传入（indexURL / packages / wheelUrls / zipUrl），本文件不含版本号字面量。
+ * 全部配置由主线程的 init 消息传入（indexURLs / packages / wheelUrls / zipUrl），本文件不含版本号字面量。
+ * indexURLs 按优先级排列：首位是同源自托管的 dist/engine/pyodide/，末位是 CDN 兜底；逐个尝试直到起得来。
  *
  * 协议（design.md §6.2.2）：
- *   ← init {indexURL, packages[], wheelUrls[], zipUrl, buildInfo}
+ *   ← init {indexURLs[], packages[], wheelUrls[], zipUrl, buildInfo}
  *   → stage {stage, detail, bytesSoFar}   → ready {version, python, pandas, elapsedMs, transferBytes}
  *   → init-error {stage, message, hint}
  *   ← request {id, method, path, query, body}   → response {id, status, contentType, body} | error {id, message}
@@ -18,7 +19,8 @@
 (() => {
   'use strict';
 
-  const INDEX_URL_PATTERN = /^https:\/\/cdn\.jsdelivr\.net\/pyodide\/v\d+\.\d+\.\d+\/full\/$/;
+  const CDN_INDEX_PATTERN = /^https:\/\/cdn\.jsdelivr\.net\/pyodide\/v\d+\.\d+\.\d+\/full\/$/;
+  const SELF_HOSTED_INDEX_PATTERN = /\/engine\/pyodide\/$/;
   const SCRIPT_HOSTS = new Set(['fund.eastmoney.com', 'quotes.sina.cn', 'stock2.finance.sina.com.cn']);
   const ALLOWED_METHODS = new Set(['GET', 'POST']);
   const MAX_PATH_LEN = 2048;
@@ -34,7 +36,7 @@
   const VARS_KEY_PREFIX = 'vars:';
   const PROBE_URL = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh510300,day,,,1,qfq';
   const PROBE_TIMEOUT_MS = 15000;
-  const HINT = '请确认网络可访问 cdn.jsdelivr.net 后点击「重试」；或改用本地版（README「快速开始」）。';
+  const HINT = '请检查网络后点击「重试」；或改用本地版（README「快速开始」）。';
 
   let pyodide = null;
   let dispatchJson = null;
@@ -292,11 +294,23 @@
   }
 
   /**
+   * 允许的 Pyodide 根地址：同源的 .../engine/pyodide/（自托管，首选）或 jsdelivr 的 /full/（兜底）。
+   * @param {string} u
+   * @returns {boolean}
+   */
+  function isAllowedIndexUrl(u) {
+    if (typeof u !== 'string' || !u.endsWith('/')) return false;
+    if (CDN_INDEX_PATTERN.test(u)) return true;
+    if (!isSameOrigin(u)) return false;
+    return SELF_HOSTED_INDEX_PATTERN.test(new URL(u, self.location.href).pathname);
+  }
+
+  /**
    * @param {object} msg
    * @returns {string|null} 错误描述；合法时为 null
    */
   function validateInit(msg) {
-    if (typeof msg.indexURL !== 'string' || !INDEX_URL_PATTERN.test(msg.indexURL)) return 'indexURL 非法';
+    if (!Array.isArray(msg.indexURLs) || !msg.indexURLs.length || !msg.indexURLs.every(isAllowedIndexUrl)) return 'indexURLs 非法';
     if (!Array.isArray(msg.packages) || !msg.packages.length || !msg.packages.every((p) => typeof p === 'string' && p)) return 'packages 必须为非空字符串数组';
     if (!Array.isArray(msg.wheelUrls) || !msg.wheelUrls.length || !msg.wheelUrls.every((u) => typeof u === 'string' && isSameOrigin(u))) return 'wheelUrls 必须为同源地址';
     if (typeof msg.zipUrl !== 'string' || !isSameOrigin(msg.zipUrl)) return 'zipUrl 必须为同源地址';
@@ -339,16 +353,28 @@
     }
     await hydrateCache();
 
+    // 依次尝试候选根地址（首位同源自托管，末位 CDN 兜底）；全部失败才算 runtime 阶段失败
     setStage('runtime', 'pyodide.js');
-    try {
-      importScripts(msg.indexURL + 'pyodide.js');
-      pyodide = await self.loadPyodide({
-        indexURL: msg.indexURL,
-        stdout: (m) => console.log('[py]', m),
-        stderr: (m) => console.warn('[py]', m),
-      });
-    } catch (e) {
-      postInitError('runtime', lastLine(e));
+    let indexURL = null;
+    const runtimeErrors = [];
+    for (const candidate of msg.indexURLs) {
+      try {
+        importScripts(candidate + 'pyodide.js');
+        pyodide = await self.loadPyodide({
+          indexURL: candidate,
+          stdout: (m) => console.log('[py]', m),
+          stderr: (m) => console.warn('[py]', m),
+        });
+        indexURL = candidate;
+        break;
+      } catch (e) {
+        runtimeErrors.push(lastLine(e));
+        console.warn(`[engine] 运行时源不可用，尝试下一个: ${candidate}`, lastLine(e));
+        pyodide = null;
+      }
+    }
+    if (!indexURL) {
+      postInitError('runtime', runtimeErrors.join(' | '));
       return;
     }
 

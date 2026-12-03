@@ -23,7 +23,7 @@ import { chromium } from 'playwright';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PYODIDE_INDEX_URL } from '../../src/shared/services/engine/engineConfig.js';
+import { PYODIDE_CDN_INDEX_URL } from '../../src/shared/services/engine/engineConfig.js';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_DIR = path.resolve(SCRIPT_DIR, '..', '..');
@@ -192,7 +192,7 @@ async function probeCdnFromBrowser(context) {
       } finally {
         clearTimeout(timer);
       }
-    }, { url: `${PYODIDE_INDEX_URL}pyodide.js`, timeoutMs: CDN_PROBE_MS });
+    }, { url: `${PYODIDE_CDN_INDEX_URL}pyodide.js`, timeoutMs: CDN_PROBE_MS });
     return outcome;
   } catch (e) {
     return { ok: false, detail: String(e && e.message ? e.message : e) };
